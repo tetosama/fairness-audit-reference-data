@@ -1,0 +1,22 @@
+.venv/
+data/
+__pycache__/
+.pytest_cache/
+.DS_Store
+report/*.aux
+report/*.log
+report/*.bbl
+report/*.blg
+report/*.out
+report/*.xdv
+results/**/results.csv
+results/*.log
+
+# Course materials and graded documents (not published)
+project-proposal-marked.pdf
+research-project-rubric.pdf
+final-report-template/
+# Report source and PDF contain the student ID; figures and tables stay
+report/final-report.tex
+report/final-report.pdf
+report/references.bib

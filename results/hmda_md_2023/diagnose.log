@@ -1,0 +1,23 @@
+witnesses  witness_pairs  rank_p10  rank_p25  rank_median  rank_p75  rank_p90  share_within_10  share_within_25  share_within_50  share_within_100  share_within_250  median_distance_to_witness  median_distance_to_25th_nearest  median_prediction_gap_of_witness_pair
+        1           3571       7.0      20.0         74.0     325.0    1676.0            0.148            0.299            0.428             0.556             0.698                       0.345                            0.181                                  0.441
+      2-5          10867      11.0      26.0         56.0     110.0     181.0            0.097            0.248            0.459             0.720             0.953                       0.345                            0.181                                  0.441
+     6-20          32628      24.0      50.0         99.0     164.0     231.0            0.030            0.108            0.254             0.506             0.928                       0.345                            0.181                                  0.441
+   21-100          49250      44.0      81.0        139.0     214.0     294.0            0.010            0.042            0.124             0.336             0.826                       0.345                            0.181                                  0.441
+     101+           1210      38.0      71.0        126.0     197.0     288.1            0.023            0.059            0.149             0.384             0.850                       0.345                            0.181                                  0.441
+      all          97526      26.0      58.0        114.0     188.0     273.0            0.032            0.097            0.216             0.444             0.870                       0.345                            0.181                                  0.441
+
+       group  audit_individuals  with_witness  with_one_witness  with_five_or_fewer  share_with_witness  share_one_witness_among_those
+ AIAN/Female                 73            31                10                  19               0.425                          0.323
+   AIAN/Male                107            54                12                  39               0.505                          0.222
+Asian/Female                832           249                83                 172               0.299                          0.333
+  Asian/Male               1508           386               135                 249               0.256                          0.350
+Black/Female               6493          2658               801                1577               0.409                          0.301
+  Black/Male               5014          2078               594                1244               0.414                          0.286
+Multi/Female                139            56                18                  35               0.403                          0.321
+  Multi/Male                100            32                10                  22               0.320                          0.312
+ NHPI/Female                 36            14                 5                   9               0.389                          0.357
+   NHPI/Male                 56            26                 4                  14               0.464                          0.154
+White/Female               6294          2444               802                1580               0.388                          0.328
+  White/Male               9348          3465              1097                2180               0.371                          0.317
+
+saved summary_witness_rank.csv and summary_group_witnesses.csv in results/hmda_md_2023/

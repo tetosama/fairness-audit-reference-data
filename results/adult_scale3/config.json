@@ -1,0 +1,37 @@
+{
+  "n_audit": 1000,
+  "n_ref": 5000,
+  "budgets": [
+    0.01,
+    0.05,
+    0.1,
+    0.2,
+    0.5,
+    1.0
+  ],
+  "n_partitions": 30,
+  "n_repeats": 20,
+  "eps": 0.05,
+  "scale": 3.0,
+  "dev_fraction": 0.2,
+  "k_grid": [
+    10,
+    25,
+    50,
+    100,
+    250
+  ],
+  "cap_grid": [
+    1,
+    2,
+    5
+  ],
+  "witness_bin_edges": [
+    1,
+    2,
+    6,
+    21,
+    101
+  ],
+  "seed": 0
+}
