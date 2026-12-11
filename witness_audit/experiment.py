@@ -10,7 +10,7 @@ from sklearn.metrics import roc_auc_score
 
 from .data import Dataset
 from .metric import DenialModel, Rescaler, gower_distance
-from .selection import greedy_coverage_order, stratified_sample, uniform_sample
+from .selection import borrowed_prediction_order, greedy_coverage_order, stratified_sample, uniform_sample
 from .witness import severity, uniform_survival_probability
 
 
@@ -26,6 +26,8 @@ class Config:
     dev_fraction: float = 0.2                 # share of records set aside as the development pool
     k_grid: tuple[int, ...] = (10, 25, 50, 100, 250)   # neighbourhood sizes tried on development data
     cap_grid: tuple[int, ...] = (1, 2, 5)              # coverage caps tried on development data
+    borrow_k_grid: tuple[int, ...] = (1, 3, 5, 10, 20, 50)    # audit neighbours a reference borrows from
+    borrow_tau_grid: tuple[float, ...] = (0.05, 0.0, -0.05, -0.10)  # margin threshold for a likely witness
     witness_bin_edges: tuple[int, ...] = (1, 2, 6, 21, 101)  # bins 1, 2-5, 6-20, 21-100, 101+
     seed: int = 0
 
@@ -120,6 +122,23 @@ def tune_greedy(dev: Split, cfg: Config, rng: np.random.Generator) -> tuple[int,
     return int(best["k"]), int(best["cap"]), table
 
 
+def tune_borrowed(dev: Split, cfg: Config, rng: np.random.Generator) -> tuple[int, float, pd.DataFrame]:
+    """Pick k and tau for borrowed-prediction coverage on development data, with the same
+    score as tune_greedy. Development witnesses are used here; evaluation witnesses never are."""
+    W = dev.W
+    has_witness = W.any(axis=1)
+    sizes = [n for n in budget_sizes(cfg) if n < cfg.n_ref]
+    rows = []
+    for k in cfg.borrow_k_grid:
+        for tau in cfg.borrow_tau_grid:
+            order, n_cover = borrowed_prediction_order(dev.D, dev.p_audit, cfg.eps, k, tau, rng)
+            rates = [W[:, order[:n]].any(axis=1)[has_witness].mean() for n in sizes]
+            rows.append({"k": k, "tau": tau, "dev_retention": float(np.mean(rates)), "coverage_picks": n_cover})
+    table = pd.DataFrame(rows)
+    best = table.loc[table["dev_retention"].idxmax()]
+    return int(best["k"]), float(best["tau"]), table
+
+
 def witness_bin_labels(cfg: Config) -> list[str]:
     edges = list(cfg.witness_bin_edges)
     labels = []
@@ -163,6 +182,13 @@ def run_partition(data: Dataset, partition_id: int, cfg: Config) -> tuple[list[d
     sizes = budget_sizes(cfg)
 
     k, cap, tuning = tune_greedy(part.development, cfg, rng)
+    tuning.insert(0, "method", "greedy")
+    # Borrowed-prediction coverage draws from its own generator, so adding it leaves the
+    # random draws of the other three methods unchanged.
+    rng_borrow = np.random.default_rng(seed + 700_000)
+    borrow_k, borrow_tau, borrow_tuning = tune_borrowed(part.development, cfg, rng_borrow)
+    borrow_tuning.insert(0, "method", "borrowed")
+    tuning = pd.concat([tuning, borrow_tuning], ignore_index=True)
     tuning.insert(0, "partition", partition_id)
 
     rows: list[dict] = []
@@ -188,6 +214,9 @@ def run_partition(data: Dataset, partition_id: int, cfg: Config) -> tuple[list[d
         start = time.perf_counter()
         order, _ = greedy_coverage_order(ev.D, k, cap, rng)
         greedy_seconds = time.perf_counter() - start
+        start = time.perf_counter()
+        borrow_order, _ = borrowed_prediction_order(ev.D, ev.p_audit, cfg.eps, borrow_k, borrow_tau, rng_borrow)
+        borrow_seconds = time.perf_counter() - start
         for fraction, n in zip(cfg.budgets, sizes):
             start = time.perf_counter()
             selected = uniform_sample(cfg.n_ref, n, rng)
@@ -198,6 +227,7 @@ def run_partition(data: Dataset, partition_id: int, cfg: Config) -> tuple[list[d
             record("stratified", fraction, n, repeat, selected, time.perf_counter() - start)
 
             record("greedy", fraction, n, repeat, order[:n], greedy_seconds)
+            record("borrowed", fraction, n, repeat, borrow_order[:n], borrow_seconds)
 
     # Exact expectation for uniform sampling, used as an implementation check.
     for fraction, n in zip(cfg.budgets, sizes):
@@ -218,7 +248,7 @@ def run_partition(data: Dataset, partition_id: int, cfg: Config) -> tuple[list[d
         "audit_with_witness": int(has_witness.sum()),
         "witness_pairs": int(W.sum()),
         "median_witnesses": float(np.median(n_witnesses[has_witness])) if has_witness.any() else np.nan,
-        "greedy_k": k, "greedy_cap": cap,
+        "greedy_k": k, "greedy_cap": cap, "borrowed_k": borrow_k, "borrowed_tau": borrow_tau,
     }
     return rows, info, tuning
 
@@ -233,6 +263,7 @@ def run_experiment(data: Dataset, cfg: Config, verbose: bool = True):
         tunings.append(tuning)
         if verbose:
             print(f"partition {partition_id}: {info['audit_with_witness']} of {cfg.n_audit} audit individuals "
-                  f"have a witness, AUC {info['auc']:.3f}, greedy k={info['greedy_k']} cap={info['greedy_cap']} "
+                  f"have a witness, AUC {info['auc']:.3f}, greedy k={info['greedy_k']} cap={info['greedy_cap']}, "
+                  f"borrowed k={info['borrowed_k']} tau={info['borrowed_tau']} "
                   f"({time.perf_counter() - start:.1f}s)", flush=True)
     return pd.DataFrame(all_rows), pd.DataFrame(infos), pd.concat(tunings, ignore_index=True), asdict(cfg)

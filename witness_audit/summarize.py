@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-METHODS = ["uniform", "stratified", "greedy"]
+METHODS = ["uniform", "stratified", "greedy", "borrowed"]
 
 
 def mean_ci(values: np.ndarray) -> tuple[float, float]:
@@ -50,7 +50,7 @@ def paired_differences(results: pd.DataFrame, subset: str = "overall") -> pd.Dat
     df = results[(results["subset"] == subset) & results["method"].isin(METHODS)]
     wide = df.groupby(["budget", "partition", "method"])["retention"].mean().unstack("method")
     rows = []
-    for other in ("stratified", "greedy"):
+    for other in ("stratified", "greedy", "borrowed"):
         for budget, block in (wide[other] - wide["uniform"]).groupby(level="budget"):
             mean, half = mean_ci(block.to_numpy())
             rows.append({"comparison": f"{other} - uniform", "budget": budget, "difference": mean, "ci95": half})
@@ -129,7 +129,7 @@ def main() -> None:
         print(wide.round(3).to_string())
 
     seconds = results[results["method"].isin(METHODS)].groupby("method")["seconds"].mean()
-    print("\n== mean selection time in seconds (greedy: one full ordering of the pool)")
+    print("\n== mean selection time in seconds (greedy, borrowed: one full ordering of the pool)")
     print(seconds.round(5).to_string())
 
     overall.to_csv(folder / "summary_overall.csv", index=False)

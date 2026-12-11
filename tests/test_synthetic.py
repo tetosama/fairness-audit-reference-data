@@ -4,8 +4,9 @@ from itertools import combinations
 import numpy as np
 
 from witness_audit.metric import Rescaler, gower_distance
-from witness_audit.selection import (coverage_value, greedy_coverage_order,
-                                     proportional_allocation, stratified_sample, uniform_sample)
+from witness_audit.selection import (borrowed_prediction_order, borrowed_predictions, coverage_value,
+                                     greedy_coverage_order, likely_witnesses, proportional_allocation,
+                                     stratified_sample, uniform_sample)
 from witness_audit.witness import retention, severity, uniform_survival_probability
 
 
@@ -52,7 +53,8 @@ def test_full_budget_keeps_every_witness():
     D = rng.random((50, 200))
     strata = rng.integers(0, 4, size=200)
     order, _ = greedy_coverage_order(D, k=10, cap=2, rng=rng)
-    for selected in (uniform_sample(200, 200, rng), stratified_sample(strata, 200, rng), order[:200]):
+    borrowed, _ = borrowed_prediction_order(D, rng.random(50), 0.05, 3, 0.0, rng)
+    for selected in (uniform_sample(200, 200, rng), stratified_sample(strata, 200, rng), order[:200], borrowed):
         assert sorted(selected.tolist()) == list(range(200))
         kept, denominator = retention(W, selected)
         assert kept == denominator
@@ -116,6 +118,25 @@ def test_greedy_respects_cap():
     D = np.array([[0.0, 0.9, 0.8], [0.0, 0.7, 0.9]])
     order, n_greedy = greedy_coverage_order(D, k=1, cap=1, rng=np.random.default_rng(5))
     assert order[0] == 0 and n_greedy == 1
+
+
+def test_borrowed_predictions_and_likely_witnesses():
+    # Two audit individuals far apart in prediction; reference 0 sits next to x0, reference 1 next to x1.
+    D = np.array([[0.0, 0.2, 0.9], [0.2, 0.0, 0.9]])
+    p_audit = np.array([0.1, 0.8])
+    assert np.allclose(borrowed_predictions(D, p_audit, k=1), [0.1, 0.8, 0.1])
+    assert np.allclose(borrowed_predictions(D, p_audit, k=2), [0.45, 0.45, 0.45])
+    M = likely_witnesses(D, p_audit, eps=0.05, k=1, tau=0.0)
+    # x0 vs r1: |0.1-0.8| - 0.2 - 0.05 = 0.45 > 0; x1 vs r0: same. Far reference r2: 0.7 - 0.95 < 0.
+    assert M.tolist() == [[False, True, False], [True, False, False]]
+
+
+def test_borrowed_order_covers_then_fills():
+    D = np.array([[0.0, 0.2, 0.9, 0.95], [0.2, 0.0, 0.9, 0.95]])
+    p_audit = np.array([0.1, 0.8])
+    order, n_cover = borrowed_prediction_order(D, p_audit, eps=0.05, k=1, tau=0.0, rng=np.random.default_rng(6))
+    assert sorted(order.tolist()) == [0, 1, 2, 3]
+    assert n_cover == 2 and set(order[:2].tolist()) == {0, 1}       # one likely witness for each person
 
 
 def test_adult_loader_merges_files_and_drops_unknowns(tmp_path):

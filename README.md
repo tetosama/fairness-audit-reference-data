@@ -95,7 +95,7 @@ Other settings: `--scale`, `--eps`, `--partitions`, `--repeats`, `--n-audit`,
 | `witness_audit/data.py` | Loads and cleans the HMDA file and the UCI Adult files. |
 | `witness_audit/metric.py` | Gower similarity metric and the logistic-regression denial model. |
 | `witness_audit/witness.py` | Witness definition, retention, exact survival probability under uniform sampling. |
-| `witness_audit/selection.py` | Uniform sampling, proportional sex-race stratified sampling, greedy local coverage. |
+| `witness_audit/selection.py` | Uniform sampling, proportional sex-race stratified sampling, borrowed-prediction coverage, greedy local coverage. |
 | `witness_audit/experiment.py` | Partitioning, tuning on development data, evaluation loop. |
 | `witness_audit/calibrate.py` | Witness prevalence for a grid of metric scales and `eps`. |
 | `witness_audit/run.py`, `summarize.py` | Command-line entry points. |
@@ -146,8 +146,8 @@ tuning. Evaluation records are never used for tuning.
 
 ### Selection methods
 
-All three keep the same number of reference records and none of them sees model
-predictions or witnesses.
+All four keep the same number of reference records. None of them sees the
+model's predictions for the reference records or the witnesses.
 
 - **Uniform**: a uniform sample without replacement.
 - **Stratified**: each sex-race stratum keeps its share of the pool.
@@ -155,7 +155,15 @@ predictions or witnesses.
   audit individuals, where a reference covers an individual if it is among the
   individual's `k` nearest references and the individual has fewer than `cap`
   covered neighbours so far. `k` and `cap` are tuned on development data. When
-  no reference adds coverage, the rest of the budget is filled at random.
+  no reference adds coverage, the rest of the budget is filled at random. This
+  is the method of the proposal; the report shows it in the appendix only.
+- **Borrowed-prediction coverage**: each reference borrows the mean prediction
+  of its `k` nearest audit individuals (the auditor has these predictions
+  anyway). A pair is a likely witness if it would be a witness under the
+  borrowed prediction, with margin above `tau`. The method repeatedly adds the
+  reference that gives a likely witness to the most audit individuals who have
+  none yet, then fills the rest of the budget at random. `k` and `tau` are
+  tuned on development data.
 
 ### Outcomes
 

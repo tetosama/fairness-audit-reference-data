@@ -33,7 +33,10 @@ INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 BIN_COLORS = ["#86b6ef", "#3987e5", "#1c5cab", "#0d366b"]       # one hue, light to dark = few to many
 BIN_MARKERS = ["o", "s", "^", "D"]
 METHOD_STYLE = {"stratified": ("#eb6834", "o", "Stratified"),
-                "greedy": ("#1baf7a", "s", "Greedy local coverage")}
+                "borrowed": ("#1baf7a", "s", "Borrowed-prediction coverage")}
+# Methods compared with uniform sampling in the tables. Greedy local coverage is the
+# method of the proposal and appears in the appendix tables only.
+OTHER_METHODS = [("stratified", "Stratified"), ("borrowed", "Borrowed"), ("greedy", "Greedy")]
 
 plt.rcParams.update({
     "font.size": 8, "axes.titlesize": 8.5, "axes.labelsize": 8, "legend.fontsize": 7.5,
@@ -133,11 +136,16 @@ def figure_main(all_results: dict[str, pd.DataFrame], all_diffs: dict[str, pd.Da
     ax.set_title("(a) Uniform sampling, HMDA", loc="left")
 
     who = ["All"] + BINS
+    shown = pd.concat([d[np.isclose(d["budget"], budget) & d["method"].isin(["stratified", "borrowed"])
+                         & d["who"].isin(who)] for d in all_diffs.values()])
+    low = min(-5.0, ((shown["difference"] - shown["ci95"]) * 100).min() - 2)
+    high = ((shown["difference"] + shown["ci95"]) * 100).max() + 2
+    ylim = (low, high + 0.25 * (high - low))                      # room for the legend
     for ax, (folder, title), letter in zip(axes[1:], DATASETS, "bc"):
         diffs = all_diffs[folder]
         diffs = diffs[np.isclose(diffs["budget"], budget)]
         ax.axhline(0, color=MUTED, linewidth=1.0, zorder=1)
-        for offset, method in ((-0.14, "stratified"), (0.14, "greedy")):
+        for offset, method in ((-0.14, "stratified"), (0.14, "borrowed")):
             color, marker, label = METHOD_STYLE[method]
             block = diffs[diffs["method"] == method].set_index("who").loc[who]
             ax.errorbar(np.arange(len(who)) + offset, block["difference"] * 100, yerr=block["ci95"] * 100,
@@ -147,7 +155,7 @@ def figure_main(all_results: dict[str, pd.DataFrame], all_diffs: dict[str, pd.Da
         ax.set_xticks(np.arange(len(who)))
         ax.set_xticklabels(["All"] + [b.replace("-", "\u2013") for b in BINS])
         ax.grid(axis="x", visible=False)
-        ax.set_ylim(-4.6, 10.6)
+        ax.set_ylim(*ylim)
         ax.set_xlabel("Witnesses in the full pool")
         ax.set_title(f"({letter}) Method \u2212 uniform, {title.split(' ')[0]}", loc="left")
     axes[1].set_ylabel("Difference (pct. points)")
@@ -199,9 +207,9 @@ def table_overall(all_results, all_diffs) -> None:
         rows.append([short, "Uniform sampling: retention (\\%)"] +
                     [f"${pp(overall.loc[('uniform', b), 'retention'])} \\pm {pp(overall.loc[('uniform', b), 'ci95'])}$"
                      for b in BUDGETS])
-        for method, label in (("stratified", "Stratified minus uniform"), ("greedy", "Greedy minus uniform")):
-            rows.append(["", label] + [signed(diffs.loc[(method, b), "difference"], diffs.loc[(method, b), "ci95"])
-                                       for b in BUDGETS])
+        for method, name in OTHER_METHODS:
+            rows.append(["", f"{name} minus uniform"] + [signed(diffs.loc[(method, b), "difference"],
+                                                                diffs.loc[(method, b), "ci95"]) for b in BUDGETS])
     write_table("overall", "llrrrrr", ["Data", "Quantity"] + budget_header(), rows)
 
 
@@ -219,9 +227,10 @@ def table_by_witness_count(all_results, all_diffs) -> None:
             first = title.split(" ")[0] if j == 0 else ""
             rows.append([first, label.replace("-", "--"), f"{n:,}", "Uniform (\\%)"] +
                         [pp(block.loc[b, "retention"]) for b in BUDGETS])
-            for method, name in (("stratified", "Stratified $-$ uniform"), ("greedy", "Greedy $-$ uniform")):
-                rows.append(["", "", "", name] + [signed(diffs.loc[(label, method, b), "difference"],
-                                                         diffs.loc[(label, method, b), "ci95"]) for b in BUDGETS])
+            for method, name in OTHER_METHODS:
+                rows.append(["", "", "", f"{name} $-$ uniform"] + [signed(diffs.loc[(label, method, b), "difference"],
+                                                                         diffs.loc[(label, method, b), "ci95"])
+                                                                  for b in BUDGETS])
     write_table("by_witness_count", "lrrlrrrrr",
                 ["Data", "Witnesses", "Individuals", "Quantity"] + budget_header(), rows)
 
@@ -238,14 +247,14 @@ def table_by_group(all_results) -> None:
             cells = [title.split(" ")[0] if j == 0 else "", g.replace("/", ", "),
                      f"{int(groups.loc[g, 'audit_individuals']):,}", f"{int(groups.loc[g, 'with_witness']):,}",
                      pp(groups.loc[g, "share_with_witness"], 0), pp(groups.loc[g, "share_one_witness_among_those"], 0)]
-            for method in ("uniform", "stratified", "greedy"):
+            for method in ["uniform"] + [m for m, _ in OTHER_METHODS]:
                 block = pooled[(pooled["subset"] == g) & (pooled["method"] == method)
                                & np.isclose(pooled["budget"], 0.05)].iloc[0]
                 cells.append(f"{pp(block['retention'])} [{pp(block['low'])}, {pp(block['high'])}]")
             rows.append(cells)
-    write_table("by_group", "llrrrrrrr",
+    write_table("by_group", "llrrrrrrrr",
                 ["Data", "Group", "Audited", "With a witness", "\\%", "One witness (\\%)",
-                 "Uniform", "Stratified", "Greedy"], rows)
+                 "Uniform"] + [name for _, name in OTHER_METHODS], rows)
 
 
 def table_sensitivity() -> None:
@@ -264,9 +273,10 @@ def table_sensitivity() -> None:
         median = partitions["median_witnesses"].median()
         head = [name if previous != name else "", f"{scale}", pp(share, 0), f"{median:.0f}"]
         rows.append(head + ["Uniform (\\%)"] + [pp(overall.loc[("uniform", b), "retention"]) for b in BUDGETS])
-        for method, label in (("stratified", "Stratified $-$ uniform"), ("greedy", "Greedy $-$ uniform")):
-            rows.append(["", "", "", "", label] + [signed(diffs.loc[(method, b), "difference"],
-                                                          diffs.loc[(method, b), "ci95"]) for b in BUDGETS])
+        for method, name in OTHER_METHODS:
+            rows.append(["", "", "", "", f"{name} $-$ uniform"] + [signed(diffs.loc[(method, b), "difference"],
+                                                                         diffs.loc[(method, b), "ci95"])
+                                                                  for b in BUDGETS])
         previous = name
     write_table("sensitivity", "lrrrlrrrrr",
                 ["Data", "$s$", "Witness", "Median", "Quantity"] + budget_header(), rows)
@@ -296,7 +306,7 @@ def table_other_outcomes(all_results) -> None:
         seconds = results.groupby("method")["seconds"].mean()
         if i:
             rows.append(None)
-        for j, (method, label) in enumerate((("uniform", "Uniform"), ("stratified", "Stratified"), ("greedy", "Greedy"))):
+        for j, (method, label) in enumerate([("uniform", "Uniform")] + OTHER_METHODS):
             rows.append([title.split(" ")[0] if j == 0 else "", label] +
                         [pp(overall.loc[(method, b), "severity_loss"]) for b in BUDGETS] +
                         [f"{seconds[method] * 1000:.2f}"])
