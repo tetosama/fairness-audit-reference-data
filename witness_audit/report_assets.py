@@ -253,7 +253,7 @@ def table_by_group(all_results) -> None:
                 cells.append(f"{pp(block['retention'])} [{pp(block['low'])}, {pp(block['high'])}]")
             rows.append(cells)
     write_table("by_group", "llrrrrrrrr",
-                ["Data", "Group", "Audited", "With a witness", "\\%", "One witness (\\%)",
+                ["Data", "Group", "Audited", "With witness", "Any (\\%)", "One (\\%)",
                  "Uniform"] + [name for _, name in OTHER_METHODS], rows)
 
 

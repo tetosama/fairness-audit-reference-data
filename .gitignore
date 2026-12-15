@@ -20,3 +20,6 @@ final-report-template/
 report/final-report.tex
 report/final-report.pdf
 report/references.bib
+
+# Local copies of release assets
+/backups/

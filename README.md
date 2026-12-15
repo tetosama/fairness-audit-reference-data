@@ -9,8 +9,11 @@ two more differently than their similarity allows:
 
     |p(x) - p(r)| > d(x, r) + eps
 
-The project asks what happens to this evidence when the auditor can only keep a
-fraction of the reference pool, and whether the way the pool is reduced matters.
+The auditor knows all reference features and the predictions for the audited
+people. The budget limits how many reference predictions the auditor can
+request. Which people keep a witness when the auditor spends that budget?
+The experiment computes the full set of predictions to evaluate each method.
+Only the evaluator sees the full set of reference predictions during testing.
 
 ## Setup
 
@@ -21,27 +24,66 @@ uv venv .venv --python 3.12
 uv pip install --python .venv/bin/python -r requirements.txt
 ```
 
-## Data
+## Rebuild the report from saved results
 
-The data are the public HMDA loan-level records for Maryland, 2023
-(originated and denied applications). No account or API key is needed.
+After setup, run these commands from a clean checkout. This route uses no
+individual-level input data and skips training and tuning.
 
 ```bash
-mkdir -p data/hmda_md_2023
-curl -L -o data/hmda_md_2023/hmda_md_2023.csv "https://ffiec.cfpb.gov/v2/data-browser-api/view/csv?states=MD&years=2023&actions_taken=1,3"
+.venv/bin/python -m witness_audit.download results
+.venv/bin/python -m witness_audit.report_assets
 ```
 
-The file is about 55 MB and has 141,543 rows.
+The [saved results](https://github.com/tetosama/fairness-audit-reference-data/releases/download/report-v1/saved-results.tar.gz)
+contain five `results.csv` files with aggregate counts, retention, severity loss
+and timings by split, repeat, method, budget and subgroup. The downloader
+verifies the archive and leaves differing local results untouched.
+Together with the calibration, partition and diagnostic summaries in this
+repository, these files produce two figures and seven tables in `report/`.
+At 5% of the pool, Table 1 should show gains of 22.7 percentage points for
+HMDA and 10.7 for Adult over uniform sampling.
 
-The second dataset is UCI Adult (0.6 MB download, 48,842 rows).
+## Data for a full rerun
+
+### HMDA
+
+```bash
+.venv/bin/python -m witness_audit.download hmda
+```
+
+The downloader first checks for a verified local file. Otherwise it requests
+the [FFIEC public HMDA data](https://ffiec.cfpb.gov/data-browser/data/2023)
+for Maryland in 2023, with actions 1 and 3 (origination and denial).
+If the API fails or the file differs from the original, the downloader uses
+the [17-column snapshot](https://github.com/tetosama/fairness-audit-reference-data/releases/download/report-v1/hmda_md_2023.csv.gz).
+This extract preserves the 141,543 rows in their original order and contains
+only the fields read by `load_hmda`. Both inputs give the same 64,456 cleaned
+records and the same features, groups and labels. The verified CSV is written
+to `data/hmda_md_2023/hmda_md_2023.csv`. If an earlier download left an
+HTML error page there, move it aside first.
+
+For manual downloads, place either release file in `backups/` at the
+repository root with its original name, then rerun the corresponding command.
+The [release](https://github.com/tetosama/fairness-audit-reference-data/releases/tag/report-v1)
+includes SHA-256 checksums. The downloader verifies the decompressed HMDA
+CSV and the compressed results archive.
+
+### UCI Adult
+
+The two source files have 48,842 records in total.
 
 ```bash
 mkdir -p data/adult
-curl -L -o data/adult/adult.zip https://archive.ics.uci.edu/static/public/2/adult.zip
+curl -fL -o data/adult/adult.zip https://archive.ics.uci.edu/static/public/2/adult.zip
 unzip -o data/adult/adult.zip adult.data adult.test -d data/adult
 ```
 
-## Run
+## Run all experiments
+
+Use a separate checkout for a full rerun if you want to keep the saved
+results. Running the experiments replaces the output CSVs, and timings
+will vary by machine.
+
 
 ```bash
 .venv/bin/python -m pytest tests -q
@@ -59,27 +101,25 @@ unzip -o data/adult/adult.zip adult.data adult.test -d data/adult
 The same steps for UCI Adult:
 
 ```bash
-.venv/bin/python -m witness_audit.calibrate --dataset adult --data data/adult --out results/calibration_adult.csv
+.venv/bin/python -m witness_audit.calibrate --dataset adult --data data/adult --out results/calibration_adult.csv --eps 0.05 --scales 1 2 3 4 5 6 8
 .venv/bin/python -m witness_audit.run --dataset adult --data data/adult --out results/adult
 .venv/bin/python -m witness_audit.summarize results/adult
 ```
 
-After `run` and `summarize`, two more commands rebuild what the report uses:
-
-```bash
-.venv/bin/python -m witness_audit.diagnose --data data/hmda_md_2023/hmda_md_2023.csv --out results/hmda_md_2023
-.venv/bin/python -m witness_audit.diagnose --dataset adult --data data/adult --out results/adult
-.venv/bin/python -m witness_audit.report_assets
-```
-
-`diagnose` records where witnesses sit among each person's nearest reference
-records. `report_assets` writes the figures to `report/figures/` and the tables
-to `report/tables/`. It also needs the sensitivity runs:
+Run the three sensitivity experiments before generating report assets.
 
 ```bash
 .venv/bin/python -m witness_audit.run --data data/hmda_md_2023/hmda_md_2023.csv --scale 3 --out results/hmda_md_2023_scale3
 .venv/bin/python -m witness_audit.run --data data/hmda_md_2023/hmda_md_2023.csv --scale 5 --out results/hmda_md_2023_scale5
 .venv/bin/python -m witness_audit.run --dataset adult --data data/adult --scale 3 --out results/adult_scale3
+```
+
+Finally, compute witness ranks and group counts, then rebuild all figures and tables.
+
+```bash
+.venv/bin/python -m witness_audit.diagnose --data data/hmda_md_2023/hmda_md_2023.csv --out results/hmda_md_2023
+.venv/bin/python -m witness_audit.diagnose --dataset adult --data data/adult --out results/adult
+.venv/bin/python -m witness_audit.report_assets
 ```
 
 The figures and tables used in the report are in `report/figures/` and
@@ -92,6 +132,7 @@ Other settings: `--scale`, `--eps`, `--partitions`, `--repeats`, `--n-audit`,
 
 | File | Purpose |
 |---|---|
+| `witness_audit/download.py` | Retrieves the verified HMDA input or saved experiment results. |
 | `witness_audit/data.py` | Loads and cleans the HMDA file and the UCI Adult files. |
 | `witness_audit/metric.py` | Gower similarity metric and the logistic-regression denial model. |
 | `witness_audit/witness.py` | Witness definition, retention, exact survival probability under uniform sampling. |
@@ -159,8 +200,9 @@ model's predictions for the reference records or the witnesses.
   is the method of the proposal; the report shows it in the appendix only.
 - **Borrowed-prediction coverage**: each reference borrows the mean prediction
   of its `k` nearest audit individuals (the auditor has these predictions
-  anyway). A pair is a likely witness if it would be a witness under the
-  borrowed prediction, with margin above `tau`. The method repeatedly adds the
+  anyway). A pair is a likely witness when
+  `|p(x) - p_hat(r)| > d(x, r) + eps + tau`. A negative `tau` relaxes
+  the screen. Evaluation uses the original witness definition. The method repeatedly adds the
   reference that gives a likely witness to the most audit individuals who have
   none yet, then fills the rest of the budget at random. `k` and `tau` are
   tuned on development data.
